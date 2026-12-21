@@ -1,0 +1,95 @@
+name: Publish PS4 package release asset
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ps4-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build and publish PS4 package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Verify release tag matches package version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          expected_tag="v$(cat VERSION)"
+          if [[ "$RELEASE_TAG" != "$expected_tag" ]]; then
+            echo "Release tag $RELEASE_TAG does not match VERSION ($expected_tag)." >&2
+            exit 1
+          fi
+
+      - name: Run host tests
+        run: bash tools/run_host_tests.sh
+
+      - name: Restore PS4 library build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ffmpeg_ps4/install
+            harfbuzz_ps4/install
+          key: ps4-libraries-${{ runner.os }}-${{ hashFiles('tools/build_ffmpeg_ps4.sh', 'tools/build_harfbuzz_ps4.sh', 'tools/docker/Dockerfile') }}
+
+      - name: Build toolchain container
+        run: |
+          set -o pipefail
+          docker build --progress=plain --platform linux/amd64 -t jellyfin-ps4-build tools/docker 2>&1 | tee docker-image-build.log
+
+      - name: Build package
+        run: |
+          set -o pipefail
+          docker run --rm --platform linux/amd64 -v "$PWD":/src jellyfin-ps4-build ./build.sh --inside 2>&1 | tee package-build.log
+
+      - name: Upload package to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          shopt -s nullglob
+          packages=(build_ps4/jellyfin-ps4-*.pkg)
+          if ((${#packages[@]} != 1)); then
+            echo "Expected exactly one PS4 package, found ${#packages[@]}." >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${packages[0]}" --clobber
+
+      - name: Summarize build failure
+        if: failure()
+        shell: bash
+        run: |
+          for log in docker-image-build.log package-build.log; do
+            if [[ -f "$log" ]]; then
+              {
+                echo "## Tail of $log"
+                echo '```text'
+                tail -n 100 "$log"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ps4-release-build-logs-${{ github.event.release.tag_name }}
+          path: |
+            docker-image-build.log
+            package-build.log
+          if-no-files-found: ignore
+          retention-days: 7
