@@ -19,24 +19,68 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run host tests
         run: bash tools/run_host_tests.sh
 
       - name: Restore PS4 library build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ffmpeg_ps4/install
             harfbuzz_ps4/install
           key: ps4-libraries-${{ runner.os }}-${{ hashFiles('tools/build_ffmpeg_ps4.sh', 'tools/build_harfbuzz_ps4.sh', 'tools/docker/Dockerfile') }}
 
+      - name: Build toolchain container
+        run: |
+          set -o pipefail
+          docker build --progress=plain --platform linux/amd64 -t jellyfin-ps4-build tools/docker 2>&1 | tee docker-image-build.log
+
       - name: Build package
-        run: bash build.sh
+        run: |
+          set -o pipefail
+          docker run --rm --platform linux/amd64 -v "$PWD":/src jellyfin-ps4-build ./build.sh --inside 2>&1 | tee package-build.log
+
+      - name: Summarize build failure
+        if: failure()
+        shell: bash
+        run: |
+          for log in docker-image-build.log package-build.log; do
+            if [[ -f "$log" ]]; then
+              {
+                echo "## Tail of $log"
+                echo '```text'
+                tail -n 100 "$log"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          log=package-build.log
+          [[ -f "$log" ]] || log=docker-image-build.log
+          if [[ -f "$log" ]]; then
+            details=$(tail -n 20 "$log" | tr '\r\n' ' ')
+            details=${details//'%'/'%25'}
+            details=${details//':'/'%3A'}
+            details=${details//','/'%2C'}
+            echo "::error title=PS4 build failure details::$details"
+          fi
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ps4-build-logs-${{ github.sha }}
+          path: |
+            docker-image-build.log
+            package-build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload package
-        uses: actions/upload-artifact@v4
+        if: success()
+        uses: actions/upload-artifact@v7
         with:
           name: jellyfin-ps4-${{ github.sha }}
           path: build_ps4/jellyfin-ps4-*.pkg
