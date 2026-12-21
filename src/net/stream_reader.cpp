@@ -85,6 +85,7 @@ void StreamReader::download() {
 			break;
 		}
 		total += (uint64_t)n;
+		bytes_downloaded_ += (uint64_t)n;
 		data_.insert(data_.end(), chunk.data(), chunk.data() + n);
 		// Drop what's far behind the reader.
 		if (read_pos_ > base_ + 2 * KEEP_BEHIND) {
@@ -134,4 +135,28 @@ std::string StreamReader::status() {
 	threads::Lock lock(mutex_);
 	if (!opened_) return "Waiting for the server to start transcoding\xE2\x80\xA6";
 	return std::string();
+}
+
+ByteSource::TransferStats StreamReader::transfer_stats() const {
+	threads::Lock lock(mutex_);
+	TransferStats result;
+	result.downloaded_bytes = bytes_downloaded_;
+	const uint64_t end = base_ + data_.size();
+	if (end > read_pos_) result.buffered_bytes = end - read_pos_;
+
+	const double now = platform::now();
+	if (rate_sample_time_ == 0) {
+		rate_sample_time_ = now;
+		rate_sample_bytes_ = bytes_downloaded_;
+	} else if (now - rate_sample_time_ >= 1.0) {
+		const double elapsed = now - rate_sample_time_;
+		recent_bytes_per_second_ = elapsed <= 3.0 ? (bytes_downloaded_ - rate_sample_bytes_) / elapsed : 0;
+		rate_sample_time_ = now;
+		rate_sample_bytes_ = bytes_downloaded_;
+	}
+	if (now - rate_sample_time_ > 3.0) recent_bytes_per_second_ = 0;
+	result.recent_bytes_per_second = recent_bytes_per_second_;
+	const double elapsed = now - started_;
+	if (started_ > 0 && elapsed > 0) result.average_bytes_per_second = bytes_downloaded_ / elapsed;
+	return result;
 }

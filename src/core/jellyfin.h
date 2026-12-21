@@ -206,7 +206,10 @@ public:
 	// the PS4 by FFmpeg. Transcode: server-side H.264/AAC in MPEG-TS,
 	// streamed progressively (fallback for files the PS4 can't keep up with).
 	// `audio_index`: Jellyfin stream index for the transcode (-1 = default).
-	void play_plan(const Item &item, bool transcode, double start_seconds, int audio_index, PlanCallback done);
+	// A positive `video_bitrate` requests a transcode capped at that bitrate
+	// and `video_height`; zero keeps the server's direct-play source.
+	void play_plan(const Item &item, bool transcode, double start_seconds, int audio_index, int video_bitrate, int video_height,
+			PlanCallback done);
 
 	// Text subtitles as SRT, converted by the server (external files, and
 	// embedded text tracks when transcoding).

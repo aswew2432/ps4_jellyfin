@@ -23,6 +23,7 @@ public:
 	void abort() override;
 	std::string error() override;
 	std::string status() override;
+	TransferStats transfer_stats() const override;
 
 private:
 	static void *thread_entry(void *self);
@@ -30,7 +31,7 @@ private:
 
 	std::string url_;
 	std::vector<std::string> headers_;
-	threads::Mutex mutex_;
+	mutable threads::Mutex mutex_;
 	threads::CondVar cond_;
 	std::vector<uint8_t> data_; // bytes [base_, base_ + data_.size())
 	uint64_t base_ = 0;
@@ -39,5 +40,8 @@ private:
 	std::string error_;
 	std::atomic<bool> abort_{ false };
 	std::atomic<bool> running_{ false };
+	uint64_t bytes_downloaded_ = 0;
 	double started_ = 0;
+	mutable uint64_t rate_sample_bytes_ = 0;
+	mutable double rate_sample_time_ = 0, recent_bytes_per_second_ = 0;
 };

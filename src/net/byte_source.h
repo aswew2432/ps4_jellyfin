@@ -9,6 +9,13 @@
 
 class ByteSource {
 public:
+	struct TransferStats {
+		uint64_t downloaded_bytes = 0;
+		uint64_t buffered_bytes = 0;
+		double recent_bytes_per_second = 0;
+		double average_bytes_per_second = 0;
+	};
+
 	virtual ~ByteSource() = default;
 
 	// Connects and learns the size (blocking). False on failure; see error().
@@ -24,6 +31,9 @@ public:
 	// A progress line for the player while it waits (torrent peers and
 	// speed); empty when there's nothing to say. Any thread.
 	virtual std::string status() { return std::string(); }
+	// Network transfer counters for the playback diagnostics. `recent` is
+	// sampled over roughly one-second intervals; `average` is since open().
+	virtual TransferStats transfer_stats() const { return {}; }
 
 	// http(s):// URLs and magnet: links.
 	static bool supports(const std::string &url);
