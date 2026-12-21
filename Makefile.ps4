@@ -43,7 +43,7 @@ LIBS        := $(FFMPEG_LIBS) $(HARFBUZZ_LIBS) -lc -lm -lclang_rt.builtins-x86_6
 AUTHINFO    := "000000000000000000000000001C004000FF000000000080000000000000000000000000000000000000008000400040000000000000008000000000000000080040FFFF000000F000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
 
 CXXFLAGS    := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -std=c++17 -DSTREMIO_PS4 \
-               -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -isystem $(TOOLCHAIN)/include/c++/v1 \
+               -D__BSD_VISIBLE -D_BSD_SOURCE -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -isystem $(TOOLCHAIN)/include/c++/v1 \
                -Ithird_party/stb -Iffmpeg_ps4/install/include -Iharfbuzz_ps4/install/include/harfbuzz -DAPP_VERSION='"$(APP_VERSION)"' -Wall -Wno-unused-function
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) \
                $(TOOLCHAIN)/lib/crt1.o
