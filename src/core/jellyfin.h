@@ -74,6 +74,15 @@ struct Item {
 	static Item from_json(const Json &j);
 	double runtime_seconds() const { return runtime_ticks / 1e7; }
 	double position_seconds() const { return position_ticks / 1e7; }
+	bool has_quality_metadata() const { return height > 0 && bitrate > 0; }
+	bool exceeds_quality_target(int max_bitrate, int max_height) const {
+		return (max_bitrate > 0 && bitrate > max_bitrate) || (max_height > 0 && height > max_height);
+	}
+	bool needs_transcode_for_quality(int max_bitrate, int max_height, bool current_transcode) const {
+		if (max_bitrate <= 0) return false; // Original / direct play.
+		if (exceeds_quality_target(max_bitrate, max_height)) return true;
+		return !has_quality_metadata() && current_transcode;
+	}
 	// "S1 E3 · Title" for episodes, else the name.
 	std::string display_name() const;
 	// "2019 · 1 h 52 min · HEVC 1920x1080 · AC3 5.1"

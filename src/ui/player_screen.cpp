@@ -131,9 +131,6 @@ void PlayerScreen::start(bool transcode, double at) {
 	if (transcode_) {
 		if (video_bitrate_ <= 0) video_bitrate_ = (int)settings::get_int("max_bitrate", 8000000);
 		if (video_height_ <= 0) video_height_ = 1080;
-	} else {
-		video_bitrate_ = 0;
-		video_height_ = 0;
 	}
 	last_state_ = VideoPlayer::IDLE;
 	error_.clear();
@@ -315,7 +312,14 @@ void PlayerScreen::update(double dt, uint32_t pressed) {
 		} else if (res == TrackMenu::QUALITY_CHANGED) {
 			video_bitrate_ = menu_.video_bitrate();
 			video_height_ = menu_.video_height();
-			start(video_bitrate_ > 0, pos);
+			const bool use_transcode = args_.item.needs_transcode_for_quality(video_bitrate_, video_height_, transcode_);
+			if (video_bitrate_ > 0 && !args_.item.exceeds_quality_target(video_bitrate_, video_height_)) {
+				if (args_.item.has_quality_metadata()) toast_.show("Source already fits this quality; keeping direct play");
+				else toast_.show("Source quality unknown; keeping current play mode");
+			}
+			platform::log("player: quality target %dp / %d bit/s -> %s", video_height_, video_bitrate_,
+					use_transcode ? "transcode" : "direct play");
+			start(use_transcode, pos);
 			return;
 		}
 		pressed = 0; // the menu has the controller
@@ -644,7 +648,9 @@ void PlayerScreen::draw_diagnostics(Renderer &r) {
 	rows.push_back({ "Play method", transcode_ ? "Transcode (server)" : "Direct play" });
 	rows.push_back({ "Server transcoding", transcode_ ? "Yes" : "No" });
 	char quality[80];
-	if (transcode_) snprintf(quality, sizeof(quality), "Up to %dp / %d Mbps", video_height_, video_bitrate_ / 1000000);
+	if (transcode_) snprintf(quality, sizeof(quality), "Transcode up to %dp / %d Mbps", video_height_, video_bitrate_ / 1000000);
+	else if (video_bitrate_ > 0)
+		snprintf(quality, sizeof(quality), "Direct play; target %dp / %d Mbps", video_height_, video_bitrate_ / 1000000);
 	else snprintf(quality, sizeof(quality), "Original / direct play");
 	rows.push_back({ "Quality target", quality });
 	rows.push_back({ "Container", args_.item.container.empty() ? "-" : args_.item.container });
