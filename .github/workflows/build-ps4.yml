@@ -1,0 +1,44 @@
+name: Build PS4 package
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ps4-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Run host tests
+        run: bash tools/run_host_tests.sh
+
+      - name: Restore PS4 library build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ffmpeg_ps4/install
+            harfbuzz_ps4/install
+          key: ps4-libraries-${{ runner.os }}-${{ hashFiles('tools/build_ffmpeg_ps4.sh', 'tools/build_harfbuzz_ps4.sh', 'tools/docker/Dockerfile') }}
+
+      - name: Build package
+        run: bash build.sh
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: jellyfin-ps4-${{ github.sha }}
+          path: build_ps4/jellyfin-ps4-*.pkg
+          if-no-files-found: error
+          retention-days: 14
