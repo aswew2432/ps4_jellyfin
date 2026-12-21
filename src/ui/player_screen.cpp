@@ -44,6 +44,10 @@ const char *state_name(VideoPlayer::State s) {
 PlayerScreen::PlayerScreen(Fonts &fonts, Navigator &nav, const Args &args) : fonts_(fonts), nav_(nav), args_(args) {
 	audio_ = args.audio != -2 ? args.audio : tracks::default_audio(args.item);
 	subtitle_ = args.subtitle != -2 ? args.subtitle : tracks::default_subtitle(args.item, args.transcode);
+	if (args.transcode) {
+		video_bitrate_ = (int)settings::get_int("max_bitrate", 8000000);
+		video_height_ = 1080;
+	}
 	platform::log("player: tracks audio %d, subtitle %d", audio_, subtitle_);
 	start(args.transcode, args.start);
 	std::weak_ptr<int> alive = alive_;
@@ -124,15 +128,23 @@ void PlayerScreen::start(bool transcode, double at) {
 	player_.reset();
 	have_plan_ = false;
 	transcode_ = transcode;
+	if (transcode_) {
+		if (video_bitrate_ <= 0) video_bitrate_ = (int)settings::get_int("max_bitrate", 8000000);
+		if (video_height_ <= 0) video_height_ = 1080;
+	} else {
+		video_bitrate_ = 0;
+		video_height_ = 0;
+	}
 	last_state_ = VideoPlayer::IDLE;
 	error_.clear();
+	network_sample_timer_ = 0;
 	last_position_ = at;
 	tracks_applied_ = false;
 	std::weak_ptr<int> alive = alive_;
 	platform::log("player: start '%s' (%s) %s at %.0f s", args_.item.name.c_str(), args_.item.id.c_str(),
 			transcode ? "transcode" : "direct", at);
-	jf::client().play_plan(args_.item, transcode, at, transcode ? audio_ : -1, [this, alive, transcode, at](bool ok, const std::string &error,
-			const jf::PlayPlan &plan) {
+	jf::client().play_plan(args_.item, transcode, at, transcode ? audio_ : -1, video_bitrate_, video_height_,
+			[this, alive, transcode, at](bool ok, const std::string &error, const jf::PlayPlan &plan) {
 		if (alive.expired()) return;
 		if (!ok) {
 			error_ = error;
@@ -260,7 +272,16 @@ void PlayerScreen::exit() {
 
 void PlayerScreen::update(double dt, uint32_t pressed) {
 	toast_.update(dt);
-	if (player_) player_->update();
+	if (player_) {
+		player_->update();
+		network_sample_timer_ += dt;
+		if (network_sample_timer_ >= 1.0) {
+			network_sample_timer_ = 0;
+			player_->stats(); // sample transfer rate even when the info overlay is hidden
+		}
+	} else {
+		network_sample_timer_ = 0;
+	}
 	const VideoPlayer::State state = player_ ? player_->state() : VideoPlayer::OPENING;
 	if (state != last_state_) {
 		platform::log("player: state %s -> %s", state_name(last_state_), state_name(state));
@@ -291,10 +312,15 @@ void PlayerScreen::update(double dt, uint32_t pressed) {
 		} else if (res == TrackMenu::SUBTITLE_CHANGED) {
 			subtitle_ = menu_.subtitle();
 			apply_subtitle();
+		} else if (res == TrackMenu::QUALITY_CHANGED) {
+			video_bitrate_ = menu_.video_bitrate();
+			video_height_ = menu_.video_height();
+			start(video_bitrate_ > 0, pos);
+			return;
 		}
 		pressed = 0; // the menu has the controller
 	} else if ((pressed & platform::BUTTON_TRIANGLE) && player_ && have_plan_) {
-		menu_.open(args_.item, transcode_, audio_, subtitle_, 1);
+		menu_.open_quality(args_.item, transcode_, audio_, subtitle_, video_bitrate_, video_height_, 1);
 		pressed = 0;
 	}
 
@@ -617,6 +643,10 @@ void PlayerScreen::draw_diagnostics(Renderer &r) {
 	std::vector<std::pair<std::string, std::string>> rows;
 	rows.push_back({ "Play method", transcode_ ? "Transcode (server)" : "Direct play" });
 	rows.push_back({ "Server transcoding", transcode_ ? "Yes" : "No" });
+	char quality[80];
+	if (transcode_) snprintf(quality, sizeof(quality), "Up to %dp / %d Mbps", video_height_, video_bitrate_ / 1000000);
+	else snprintf(quality, sizeof(quality), "Original / direct play");
+	rows.push_back({ "Quality target", quality });
 	rows.push_back({ "Container", args_.item.container.empty() ? "-" : args_.item.container });
 	VideoPlayer::Stats st = player_ ? player_->stats() : VideoPlayer::Stats();
 	std::string vcodec = !st.video_codec.empty() ? st.video_codec : args_.item.video_codec;
@@ -632,6 +662,17 @@ void PlayerScreen::draw_diagnostics(Renderer &r) {
 		char br[32];
 		snprintf(br, sizeof(br), "%.1f Mbps", args_.item.bitrate / 1e6);
 		rows.push_back({ "Source bitrate", br });
+	}
+	if (st.downloaded_bytes > 0) {
+		char recent[48], average[48], downloaded[48], buffered[48];
+		snprintf(recent, sizeof(recent), "%.1f Mbps", st.recent_network_bytes_per_second * 8.0 / 1000000.0);
+		snprintf(average, sizeof(average), "%.1f Mbps", st.average_network_bytes_per_second * 8.0 / 1000000.0);
+		snprintf(downloaded, sizeof(downloaded), "%.1f MiB", st.downloaded_bytes / 1048576.0);
+		snprintf(buffered, sizeof(buffered), "%.1f MiB", st.buffered_bytes / 1048576.0);
+		rows.push_back({ "Recent download", recent });
+		rows.push_back({ "Average download", average });
+		rows.push_back({ "Downloaded", downloaded });
+		rows.push_back({ "Buffered ahead", buffered });
 	}
 	char dec[32];
 	snprintf(dec, sizeof(dec), "%.1f ms/frame", st.decode_ms);

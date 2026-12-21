@@ -7,6 +7,7 @@
 
 #include "../render/renderer.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -73,7 +74,9 @@ public:
 		std::string video_codec, audio_codec;
 		int width = 0, height = 0, audio_channels = 0, out_channels = 0;
 		int dropped = 0;
+		uint64_t downloaded_bytes = 0, buffered_bytes = 0;
 		double decode_ms = 0;
+		double recent_network_bytes_per_second = 0, average_network_bytes_per_second = 0;
 	};
 	virtual Stats stats() const { return {}; }
 };

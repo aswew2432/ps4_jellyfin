@@ -949,7 +949,8 @@ std::string Client::image_url(const Item &item, int height) const {
 			"&quality=85&format=Jpg&tag=" + item.image_tag);
 }
 
-void Client::play_plan(const Item &item, bool transcode, double start_seconds, int audio_index, PlanCallback done) {
+void Client::play_plan(const Item &item, bool transcode, double start_seconds, int audio_index, int video_bitrate, int video_height,
+		PlanCallback done) {
 	PlayPlan plan;
 	plan.headers = auth_headers();
 	plan.media_source_id = item.media_source_id;
@@ -1002,7 +1003,7 @@ void Client::play_plan(const Item &item, bool transcode, double start_seconds, i
 	body.set("DeviceProfile", profile);
 	req.body = body.dump();
 	const std::string id = item.id;
-	http::send(req, [this, id, transcode, start_seconds, audio_index, plan, done](http::Response &res) mutable {
+	http::send(req, [this, id, transcode, start_seconds, audio_index, video_bitrate, video_height, plan, done](http::Response &res) mutable {
 		if (res.ok()) {
 			Json j = Json::parse(res.body);
 			plan.play_session_id = j["PlaySessionId"].as_string("");
@@ -1032,11 +1033,13 @@ void Client::play_plan(const Item &item, bool transcode, double start_seconds, i
 		} else {
 			plan.play_method = "Transcode";
 			char extra[512];
+			const int bitrate = video_bitrate > 0 ? video_bitrate : (int)settings::get_int("max_bitrate", TRANSCODE_VIDEO_BITRATE);
+			const int max_height = video_height > 0 ? video_height : 1080;
 			snprintf(extra, sizeof(extra),
-					"&VideoCodec=h264&AudioCodec=aac&MaxAudioChannels=2&AudioBitrate=%d&VideoBitrate=%d&MaxHeight=1080"
+					"&VideoCodec=h264&AudioCodec=aac&MaxAudioChannels=2&AudioBitrate=%d&VideoBitrate=%d&MaxHeight=%d"
 					"&MaxFramerate=30&TranscodingMaxAudioChannels=2&AllowAudioStreamCopy=false&BreakOnNonKeyFrames=false"
 					"&StartTimeTicks=%lld",
-					TRANSCODE_AUDIO_BITRATE, (int)settings::get_int("max_bitrate", TRANSCODE_VIDEO_BITRATE), (long long)(start_seconds * 1e7));
+					TRANSCODE_AUDIO_BITRATE, bitrate, max_height, (long long)(start_seconds * 1e7));
 			plan.url = url("/Videos/" + id + "/stream.ts?static=false&" + q + extra);
 			// Never SubtitleStreamIndex: that would make the server burn subtitles in.
 			if (audio_index >= 0) plan.url += "&AudioStreamIndex=" + std::to_string(audio_index);

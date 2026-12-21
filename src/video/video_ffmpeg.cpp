@@ -375,10 +375,23 @@ public:
 	}
 	double rate() const override { return rate_; }
 	Stats stats() const override {
-		threads::Lock lock(stats_mutex_);
-		Stats s = stats_;
+		Stats s;
+		{
+			threads::Lock lock(stats_mutex_);
+			s = stats_;
+			s.dropped = dropped_;
+		}
 		s.out_channels = const_cast<AudioOut &>(audio_).channels();
-		s.dropped = dropped_;
+		{
+			threads::Lock lock(mutex_);
+			if (reader_) {
+				const ByteSource::TransferStats transfer = reader_->transfer_stats();
+				s.downloaded_bytes = transfer.downloaded_bytes;
+				s.buffered_bytes = transfer.buffered_bytes;
+				s.recent_network_bytes_per_second = transfer.recent_bytes_per_second;
+				s.average_network_bytes_per_second = transfer.average_bytes_per_second;
+			}
+		}
 		return s;
 	}
 	double position() const override { return std::max(0.0, clock()); }

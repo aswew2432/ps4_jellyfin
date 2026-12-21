@@ -30,6 +30,7 @@ public:
 	// Makes pending and future reads return -1 (e.g. the player is closing).
 	void abort() override;
 	std::string error() override;
+	TransferStats transfer_stats() const override;
 
 private:
 	static const int WORKERS = 4;
@@ -50,7 +51,7 @@ private:
 	std::vector<std::string> headers_;
 	std::atomic<uint64_t> size_{ 0 };
 
-	threads::Mutex mutex_;
+	mutable threads::Mutex mutex_;
 	threads::CondVar wake_;    // download threads: new read position, abort
 	threads::CondVar arrived_; // readers: a block arrived, open finished, error
 	std::map<uint64_t, std::shared_ptr<std::vector<uint8_t>>> blocks_;
@@ -63,4 +64,6 @@ private:
 	int requests_ = 0;
 	uint64_t bytes_ = 0;
 	double started_ = 0;
+	mutable uint64_t rate_sample_bytes_ = 0;
+	mutable double rate_sample_time_ = 0, recent_bytes_per_second_ = 0;
 };

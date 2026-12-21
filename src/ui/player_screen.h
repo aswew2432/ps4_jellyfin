@@ -64,6 +64,7 @@ private:
 	jf::PlayPlan plan_;
 	bool have_plan_ = false;
 	bool transcode_ = false;
+	int video_bitrate_ = 0, video_height_ = 0;
 	std::unique_ptr<VideoPlayer> player_;
 	std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 	bool reported_start_ = false;
@@ -71,6 +72,7 @@ private:
 	bool fell_back_ = false;
 	double pending_seek_ = -1, seek_timer_ = 0;
 	double report_timer_ = 0;
+	double network_sample_timer_ = 0;
 	double last_position_ = 0;
 	float overlay_ = 1;
 	double overlay_timer_ = 0;

@@ -64,6 +64,29 @@ std::string RangeReader::error() {
 	return error_;
 }
 
+ByteSource::TransferStats RangeReader::transfer_stats() const {
+	threads::Lock lock(mutex_);
+	TransferStats result;
+	result.downloaded_bytes = bytes_;
+	for (auto it = blocks_.lower_bound(want_); it != blocks_.end(); ++it) result.buffered_bytes += it->second->size();
+
+	const double now = platform::now();
+	if (rate_sample_time_ == 0) {
+		rate_sample_time_ = now;
+		rate_sample_bytes_ = bytes_;
+	} else if (now - rate_sample_time_ >= 1.0) {
+		const double elapsed = now - rate_sample_time_;
+		recent_bytes_per_second_ = elapsed <= 3.0 ? (bytes_ - rate_sample_bytes_) / elapsed : 0;
+		rate_sample_time_ = now;
+		rate_sample_bytes_ = bytes_;
+	}
+	if (now - rate_sample_time_ > 3.0) recent_bytes_per_second_ = 0;
+	result.recent_bytes_per_second = recent_bytes_per_second_;
+	const double elapsed = now - started_;
+	if (started_ > 0 && elapsed > 0) result.average_bytes_per_second = bytes_ / elapsed;
+	return result;
+}
+
 void RangeReader::fail(const std::string &message) {
 	threads::Lock lock(mutex_);
 	if (error_.empty()) error_ = message;
