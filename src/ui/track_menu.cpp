@@ -69,7 +69,12 @@ void TrackMenu::open_internal(const jf::Item &item, bool transcode, int audio, i
 	if (quality_enabled_) {
 		for (int i = 0; i < (int)(sizeof(QUALITIES) / sizeof(QUALITIES[0])); i++) {
 			const QualityOption &q = QUALITIES[i];
-			rows_[2].push_back({ i, q.label, q.height == 0 ? "Original source" : "Server transcode", true, q.bitrate, q.height });
+			std::string detail;
+			if (q.height == 0) detail = "Original source";
+			else if (item.exceeds_quality_target(q.bitrate, q.height)) detail = "Server transcode required";
+			else if (item.has_quality_metadata()) detail = "Direct play (source fits target)";
+			else detail = "Keep current mode (source quality unknown)";
+			rows_[2].push_back({ i, q.label, detail, true, q.bitrate, q.height });
 			if (q.bitrate == video_bitrate_ && q.height == video_height_) selected_[2] = i;
 		}
 	}
